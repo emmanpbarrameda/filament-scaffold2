@@ -2,6 +2,28 @@
 
 All notable changes to `emmanpbarrameda/filament-scaffold2` will be documented in this file.
 
+## 1.2.0 - 2026-11-30
+
+### Added
+* **Preview (dry run)**: a **Preview** button next to Create Scaffold opens a modal listing every step (create / skip / overwrite / run) and the exact migration, model and route code, using the same validation and writers as the real run. Nothing is written and no command runs.
+* **Relationships**: new `foreignId` column type with **Related table** and **On delete** (`restrict` default, `cascade`, `set null`). It writes `foreignId()->constrained('...')->...OnDelete()` in the migration and a `belongsTo()` in the model, so `make:filament-resource --generate` builds a relationship `Select` and a `relation.title` table column.
+* Self-references (`parent_id` → the table being created) are supported.
+* "Choose Table" turns existing single-column foreign keys into `foreignId` rows.
+* Labels also apply to the relationship table column (`category.name`).
+
+### Notes
+* A `belongsTo()` is only written when the related model exists in `app/Models`; the notification lists any that were skipped, and the relationships to add by hand when the model already existed.
+* foreignId columns must end with `_id`; `set null` needs Nullable.
+
+## 1.1.0 - 2026-11-30
+
+### Added
+* Column **Label**: the repeater's "Translation" field (it was never used, here or in the original package) is now **Label**. When filled, it is added as `->label('...')` to the generated form field and table column. The placeholder shows Filament's default label (`full_name` → "Full name"), and labels equal to it are not written.
+* The final notification says how many labels were applied, and warns when a field couldn't be found or already had a label (existing labels are never overwritten).
+
+### Changed
+* Form state key `translation` → `label` (also in the columns loaded by "Choose Table").
+
 ## 1.0.2 - 2026-11-28
 
 ### Fixed

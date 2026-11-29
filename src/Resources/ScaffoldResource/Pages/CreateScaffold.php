@@ -6,10 +6,12 @@ use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Support\Exceptions\Halt;
+use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\HtmlString;
 use Emmanpbarrameda\FilamentScaffold2\Actions\GenerateScaffold;
+use Emmanpbarrameda\FilamentScaffold2\Actions\PreviewScaffold;
 use Emmanpbarrameda\FilamentScaffold2\Models\Scaffold;
 use Emmanpbarrameda\FilamentScaffold2\Resources\ScaffoldResource;
 use Emmanpbarrameda\FilamentScaffold2\Support\ScaffoldNotifier;
@@ -80,6 +82,38 @@ class CreateScaffold extends CreateRecord
     }
 
     // ? GenerateScaffold sends its own notifications, so the default "Created" toast is off
+    /* =========================================
+     * ? MARK: Preview (dry run)
+     * ? detector: reads the raw form state, so it works before the form is valid; PreviewScaffold runs the
+     *   same server-side validation and shows the error in the modal instead of failing
+     * ========================================= */
+    protected function getFormActions(): array
+    {
+        return [
+            $this->getCreateFormAction(),
+            $this->getPreviewFormAction(),
+            $this->getCancelFormAction(),
+        ];
+    }
+
+    protected function getPreviewFormAction(): Action
+    {
+        return Action::make('preview')
+            ->label('Preview')
+            ->color('gray')
+            ->icon('heroicon-o-eye')
+            ->modalHeading('Scaffold preview')
+            ->modalDescription('What Create Scaffold will do with the current form. Nothing is written.')
+            ->modalWidth('5xl')
+            ->modalContent(function () {
+                $state = $this->form->getRawState();
+
+                return PreviewScaffold::render(PreviewScaffold::build($state instanceof Arrayable ? $state->toArray() : $state));
+            })
+            ->modalSubmitAction(false)
+            ->modalCancelActionLabel('Close');
+    }
+
     protected function getCreatedNotification(): ?Notification
     {
         return null;

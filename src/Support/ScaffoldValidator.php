@@ -2,6 +2,7 @@
 
 namespace Emmanpbarrameda\FilamentScaffold2\Support;
 
+use Illuminate\Support\Facades\Schema as DbSchema;
 use InvalidArgumentException;
 
 /********************************************
@@ -50,6 +51,36 @@ final class ScaffoldValidator
             if (($column['type'] ?? '') === 'enum' && self::parseEnumValues($column['enum_values'] ?? '') === []) {
                 throw new InvalidArgumentException("Enum column [{$name}] needs at least one value.");
             }
+
+            if (($column['type'] ?? '') === 'foreignId') {
+                self::validateForeignId($column, $name, $table);
+            }
+        }
+    }
+
+    /* =========================================
+     * ? MARK: foreignId
+     * ? detector: the related table ends up inside constrained('...'), so it must be a real table
+     *   (or this same table, for a self-reference like parent_id)
+     * ========================================= */
+    protected static function validateForeignId(array $column, string $name, string $table): void
+    {
+        if (! str_ends_with($name, '_id')) {
+            throw new InvalidArgumentException("foreignId column [{$name}] must end with _id.");
+        }
+
+        $related = (string) ($column['related_table'] ?? '');
+        if (! preg_match(ScaffoldRules::IDENTIFIER_REGEX, $related) || ($related !== $table && ! DbSchema::hasTable($related))) {
+            throw new InvalidArgumentException("foreignId column [{$name}] needs an existing related table.");
+        }
+
+        $onDelete = $column['on_delete'] ?? null;
+        if ($onDelete !== null && $onDelete !== '' && ! array_key_exists($onDelete, ScaffoldRules::ON_DELETE)) {
+            throw new InvalidArgumentException("Invalid on delete action for [{$name}].");
+        }
+
+        if ($onDelete === 'set null' && ! ($column['nullable'] ?? false)) {
+            throw new InvalidArgumentException("foreignId column [{$name}] needs Nullable for \"set null\".");
         }
     }
 
