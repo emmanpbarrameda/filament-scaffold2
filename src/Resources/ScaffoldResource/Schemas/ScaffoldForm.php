@@ -191,13 +191,21 @@ final class ScaffoldForm
                         TextInput::make('name')
                             ->label('Field Name')
                             ->required()
+                            ->live(onBlur: true) // ? refreshes the Label placeholder
                             ->regex(ScaffoldRules::IDENTIFIER_REGEX)
                             ->notIn(ScaffoldRules::RESERVED_COLUMNS)
+                            ->rule('ends_with:_id', fn (Get $get) => $get('type') === 'foreignId')
                             ->validationMessages([
                                 'regex' => 'Letters, numbers and underscores only.',
                                 'not_in' => 'id and timestamp columns are added automatically.',
+                                'ends_with' => 'A foreignId column must end with _id (e.g. category_id).',
                             ]),
-                        TextInput::make('translation'),
+                        // ? detector: optional; the placeholder shows the label Filament uses when this is left empty
+                        TextInput::make('label')
+                            ->label('Label')
+                            ->maxLength(255)
+                            ->placeholder(fn (Get $get) => Naming::defaultLabel((string) $get('name')))
+                            ->hintIcon('heroicon-m-question-mark-circle', tooltip: 'Shown as the label in the generated form and table. Leave empty to use the default.'),
                         Select::make('type')
                             ->native(false)
                             ->searchable()
@@ -211,6 +219,20 @@ final class ScaffoldForm
                             ->helperText('Comma-separated')
                             ->required(fn (Get $get) => $get('type') === 'enum')
                             ->visible(fn (Get $get) => $get('type') === 'enum'),
+                        // ? detector: foreignId only — the related table and what happens to these rows when it is deleted
+                        Select::make('related_table')
+                            ->label('Related table')
+                            ->options(fn (Get $get) => self::relatedTableOptions((string) $get('../../Table Name')))
+                            ->searchable()
+                            ->required(fn (Get $get) => $get('type') === 'foreignId')
+                            ->visible(fn (Get $get) => $get('type') === 'foreignId')
+                            ->hintIcon('heroicon-m-question-mark-circle', tooltip: 'The table this column points to. The model gets a belongsTo() relationship, and the resource gets a dropdown.'),
+                        Select::make('on_delete')
+                            ->label('On delete')
+                            ->options(ScaffoldRules::ON_DELETE)
+                            ->default(array_key_first(ScaffoldRules::ON_DELETE))
+                            ->selectablePlaceholder(false)
+                            ->visible(fn (Get $get) => $get('type') === 'foreignId'),
                         Checkbox::make('nullable')
                             ->inline(false)
                             ->default(true),
@@ -228,6 +250,22 @@ final class ScaffoldForm
                     ->columns(8),
             ])
             ->columnSpan('full');
+    }
+
+    /**
+     * Existing tables + the table being scaffolded, so a self-reference (parent_id → this table) works.
+     *
+     * @return array<string, string>
+     */
+    protected static function relatedTableOptions(string $currentTable): array
+    {
+        $options = TableInspector::getAllTableNames();
+
+        if (preg_match(ScaffoldRules::IDENTIFIER_REGEX, $currentTable) && ! isset($options[$currentTable])) {
+            $options = [$currentTable => "{$currentTable} (this table)"] + $options;
+        }
+
+        return $options;
     }
 
     /* =========================================

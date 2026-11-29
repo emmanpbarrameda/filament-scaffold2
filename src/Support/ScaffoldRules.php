@@ -26,6 +26,13 @@ final class ScaffoldRules
     /** Allowed per-column key values ('' and null mean "no key"). */
     public const COLUMN_KEYS = ['', null, 'unique', 'index'];
 
+    /** foreignId "On delete" options (value => label). The first one is the default. */
+    public const ON_DELETE = [
+        'restrict' => 'Restrict (block deleting the related record)',
+        'cascade' => 'Cascade (delete these rows too)',
+        'set null' => 'Set null (needs Nullable)',
+    ];
+
     /* =========================================
      * ? MARK: Column types
      * ========================================= */
@@ -58,6 +65,7 @@ final class ScaffoldRules
             'enum' => 'enum',
             'ipAddress' => 'ipAddress',
             'macAddress' => 'macAddress',
+            'foreignId' => 'foreignId (relationship)',
         ];
     }
 }

@@ -59,7 +59,10 @@ final class TableInspector
             $keys[$column] = ($index['unique'] ?? false) ? 'unique' : ($keys[$column] ?? 'index');
         }
 
-        // STEP 3: Columns → repeater rows (skip id/timestamps/soft delete and auto-increment)
+        // STEP 3: Single-column foreign keys → foreignId rows (category_id → categories)
+        $foreignKeys = self::getForeignKeys($tableName);
+
+        // STEP 4: Columns → repeater rows (skip id/timestamps/soft delete and auto-increment)
         $columnDetails = [];
 
         foreach (DbSchema::getColumns($tableName) as $column) {
@@ -69,9 +72,9 @@ final class TableInspector
 
             [$type, $enumValues] = self::mapDatabaseType($column['type_name'] ?? '', $column['type'] ?? '');
 
-            $columnDetails[] = [
+            $row = [
                 'name' => $column['name'],
-                'translation' => '',
+                'label' => '',
                 'type' => $type,
                 'enum_values' => $enumValues,
                 'nullable' => (bool) ($column['nullable'] ?? false),
@@ -79,9 +82,51 @@ final class TableInspector
                 'default' => self::cleanDefault($column['default'] ?? null),
                 'comment' => $column['comment'] ?? '',
             ];
+
+            if (isset($foreignKeys[$column['name']])) {
+                // ? detector: constrained() creates the index itself, so a plain index isn't repeated
+                $row['type'] = 'foreignId';
+                $row['related_table'] = $foreignKeys[$column['name']]['table'];
+                $row['on_delete'] = $foreignKeys[$column['name']]['on_delete'];
+                $row['key'] = $row['key'] === 'unique' ? 'unique' : '';
+            }
+
+            $columnDetails[] = $row;
         }
 
         return $columnDetails;
+    }
+
+    /**
+     * Foreign keys that fit a foreignId row: one column, ends with _id, points to an id column.
+     *
+     * @return array<string, array{table: string, on_delete: string}> keyed by column name
+     */
+    public static function getForeignKeys(string $tableName): array
+    {
+        if (! method_exists(DbSchema::getFacadeRoot(), 'getForeignKeys')) {
+            return [];
+        }
+
+        $keys = [];
+
+        foreach (DbSchema::getForeignKeys($tableName) as $foreignKey) {
+            $columns = $foreignKey['columns'] ?? [];
+            $column = $columns[0] ?? '';
+
+            if (count($columns) !== 1 || ! str_ends_with($column, '_id') || ($foreignKey['foreign_columns'] ?? []) !== ['id']) {
+                continue;
+            }
+
+            $onDelete = strtolower((string) ($foreignKey['on_delete'] ?? ''));
+
+            $keys[$column] = [
+                'table' => (string) $foreignKey['foreign_table'],
+                'on_delete' => in_array($onDelete, ['cascade', 'set null'], true) ? $onDelete : 'restrict',
+            ];
+        }
+
+        return $keys;
     }
 
     /* =========================================

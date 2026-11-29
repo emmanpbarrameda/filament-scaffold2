@@ -4,6 +4,7 @@ namespace Emmanpbarrameda\FilamentScaffold2\Actions;
 
 use Emmanpbarrameda\FilamentScaffold2\Generators\MigrationWriter;
 use Emmanpbarrameda\FilamentScaffold2\Generators\ModelWriter;
+use Emmanpbarrameda\FilamentScaffold2\Generators\ResourceLabelWriter;
 use Emmanpbarrameda\FilamentScaffold2\Generators\RouteWriter;
 use Emmanpbarrameda\FilamentScaffold2\Integrations\ApiServiceGenerator;
 use Emmanpbarrameda\FilamentScaffold2\Integrations\ShieldPolicyGenerator;
@@ -22,7 +23,7 @@ use Throwable;
 /********************************************
  * ! Scaffold pipeline (runs on "Create Scaffold")
  * ? Called by: Pages\CreateScaffold::handleRecordCreation()
- * Delegates to: ScaffoldValidator, MigrationWriter, ModelWriter, RouteWriter,
+ * Delegates to: ScaffoldValidator, MigrationWriter, ModelWriter, ResourceLabelWriter, RouteWriter,
  *               ShieldPolicyGenerator, ApiServiceGenerator, ScaffoldNotifier
  ********************************************/
 final class GenerateScaffold
@@ -48,6 +49,7 @@ final class GenerateScaffold
         $modelName = Naming::getFileName($data['Model']);
         $panelId = Filament::getCurrentPanel()?->getId() ?? Filament::getDefaultPanel()->getId();
         $warnings = [];
+        $notes = [];
 
         // STEP 2: Migration (written in full, then migrated so --generate sees the columns)
         if ($data['create_migration'] ?? false) {
@@ -67,6 +69,11 @@ final class GenerateScaffold
         // STEP 5: Filament resource
         if ($data['create_resource'] ?? false) {
             self::createResource($data, $modelName, $panelId);
+
+            // STEP 5.1: Column labels → ->label('...') in the generated form and table
+            [$note, $warning] = self::applyLabels($data, $modelName);
+            $notes[] = $note;
+            $warnings[] = $warning;
         }
 
         // STEP 6: Controller + route
@@ -92,8 +99,12 @@ final class GenerateScaffold
             ApiServiceGenerator::generateApiService($modelName, $panelId);
         }
 
-        // STEP 10: Final notification, with the warnings collected above (nulls = no warning)
-        self::notifyDone($modelName, array_values(array_filter($warnings, fn ($warning) => $warning !== null)));
+        // STEP 10: Final notification, with the notes and warnings collected above (nulls = nothing to say)
+        self::notifyDone(
+            $modelName,
+            array_values(array_filter($warnings, fn ($warning) => $warning !== null)),
+            array_values(array_filter($notes, fn ($note) => $note !== null)),
+        );
     }
 
     /* =========================================
@@ -117,19 +128,38 @@ final class GenerateScaffold
         return null;
     }
 
-    /** @return string|null A warning when the model file already exists (it is never overwritten). */
+    /**
+     * @return string|null A warning when the model file already exists (it is never overwritten)
+     *                     or when a related model is missing (that belongsTo() is left out).
+     */
     private static function createModel(array $data, string $modelName): ?string
     {
         $modelPath = app_path("Models/{$modelName}.php");
+        $relations = ModelWriter::relations($data);
 
         if (File::exists($modelPath)) {
-            return "Model <b>{$modelName}</b> already exists and was not overwritten.";
+            $warning = "Model <b>{$modelName}</b> already exists and was not overwritten.";
+
+            if ($relations !== []) {
+                $warning .= ' Add the relationship yourself: <code>' . e(implode(', ', array_map(fn ($r) => "{$r['method']}()", $relations))) . '</code>.';
+            }
+
+            return $warning;
         }
 
-        File::ensureDirectoryExists(dirname($modelPath));
-        File::put($modelPath, ModelWriter::buildModel($data));
+        [$relations, $missing] = ModelWriter::splitRelations($data, $modelName);
 
-        return null;
+        File::ensureDirectoryExists(dirname($modelPath));
+        File::put($modelPath, ModelWriter::buildModel($data, $relations));
+
+        if ($missing === []) {
+            return null;
+        }
+
+        return implode('<br>', array_map(
+            fn ($r) => 'No <b>App\\Models\\' . e($r['model']) . '</b> model, so <code>' . e($r['method']) . '()</code> was not added. Create that model, then add the relationship.',
+            $missing,
+        ));
     }
 
     private static function createFactory(string $modelName): void
@@ -174,6 +204,27 @@ final class GenerateScaffold
         }
     }
 
+    /** @return array{0: string|null, 1: string|null} [note, warning] for the final notification */
+    private static function applyLabels(array $data, string $modelName): array
+    {
+        $result = ResourceLabelWriter::apply($modelName, $data['Table'] ?? []);
+
+        $note = $result['applied'] === []
+            ? null
+            : 'Labels applied to ' . count($result['applied']) . ' ' . (count($result['applied']) === 1 ? 'field' : 'fields') . '.';
+
+        $warnings = [];
+        if ($result['kept'] !== []) {
+            $warnings[] = 'Kept the existing label for <b>' . e(implode(', ', $result['kept'])) . '</b> (the resource already had one).';
+        }
+        if ($result['missing'] !== []) {
+            $warnings[] = 'Could not apply the label for <b>' . e(implode(', ', $result['missing'])) . '</b>; set it manually in the resource.';
+        }
+        $warning = $warnings === [] ? null : implode('<br>', $warnings);
+
+        return [$note, $warning];
+    }
+
     private static function createController(string $modelName): void
     {
         Artisan::call('make:controller', [
@@ -209,10 +260,16 @@ final class GenerateScaffold
         }
     }
 
-    /** @param  array<string>  $warnings */
-    private static function notifyDone(string $modelName, array $warnings): void
+    /**
+     * @param  array<string>  $warnings
+     * @param  array<string>  $notes
+     */
+    private static function notifyDone(string $modelName, array $warnings, array $notes = []): void
     {
         $body = 'The scaffold for <b>' . e($modelName) . '</b> has been created.';
+        if ($notes !== []) {
+            $body .= '<br>' . implode('<br>', $notes);
+        }
         if ($warnings !== []) {
             $body .= '<br><br>' . implode('<br>', $warnings);
         }

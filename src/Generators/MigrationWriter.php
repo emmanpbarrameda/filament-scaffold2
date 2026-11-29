@@ -82,7 +82,7 @@ final class MigrationWriter
             $definition = "\$table->{$type}({$name})";
         }
 
-        // STEP 2: Modifiers, in this order: nullable → default → comment → key
+        // STEP 2: Modifiers, in this order: nullable → default → comment → key (→ foreign key, STEP 3)
         // ? detector: empty default/comment are skipped (no ->default('') / ->comment(''))
         if ($column['nullable'] ?? false) {
             $definition .= '->nullable()';
@@ -99,6 +99,17 @@ final class MigrationWriter
         // ? detector: only unique/index are allowed; anything else (incl. '') adds nothing, never "->()"
         if (in_array($column['key'] ?? '', ['unique', 'index'], true)) {
             $definition .= "->{$column['key']}()";
+        }
+
+        // STEP 3: foreignId → constrained() + on delete, always LAST
+        // ? detector: constrained() returns a ForeignKeyDefinition, so column modifiers (nullable, default, ...) must come before it
+        if ($type === 'foreignId') {
+            $definition .= '->constrained(' . var_export((string) ($column['related_table'] ?? ''), true) . ')';
+            $definition .= match ($column['on_delete'] ?? 'restrict') {
+                'cascade' => '->cascadeOnDelete()',
+                'set null' => '->nullOnDelete()',
+                default => '->restrictOnDelete()',
+            };
         }
 
         return $definition;
