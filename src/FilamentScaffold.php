@@ -2,7 +2,9 @@
 
 namespace Emmanpbarrameda\FilamentScaffold2;
 
-/********************************************
- * ? Package entry class (placeholder from the package skeleton)
- ********************************************/
+/******
+ * ! src/FilamentScaffold.php
+ * ? detector: Filament Scaffold 2
+ * - Placeholder class from the package skeleton; nothing uses it
+ * ******/
 class FilamentScaffold {}

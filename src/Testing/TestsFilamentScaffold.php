@@ -4,10 +4,12 @@ namespace Emmanpbarrameda\FilamentScaffold2\Testing;
 
 use Livewire\Features\SupportTesting\Testable;
 
-/********************************************
- * ? Livewire Testable mixin (registered in FilamentScaffoldServiceProvider)
- * Add test helpers here
- ********************************************/
+/******
+ * ! src/Testing/TestsFilamentScaffold.php
+ * ? detector: Filament Scaffold 2
+ * ? detector: Livewire test helpers (Testable mixin)
+ * - Add test helpers here; they become methods on Livewire::test()
+ * ******/
 /**
  * @mixin Testable
  */

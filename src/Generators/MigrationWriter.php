@@ -5,16 +5,19 @@ namespace Emmanpbarrameda\FilamentScaffold2\Generators;
 use Emmanpbarrameda\FilamentScaffold2\Support\PhpExport;
 use Emmanpbarrameda\FilamentScaffold2\Support\ScaffoldValidator;
 
-/********************************************
- * ! Writes the "create table" migration file
- * ? The whole file is built here (no patching of the make:migration stub)
- * ? detector: user values go through var_export(), so quotes can't break or inject PHP
- ********************************************/
+/******
+ * ! src/Generators/MigrationWriter.php
+ * ? detector: Filament Scaffold 2
+ * ? detector: Migration writer (create table file)
+ * - Writes the "create table" migration file
+ * - The whole file is built here (no patching of the make:migration stub)
+ * - User values go through var_export(), so quotes can't break or inject PHP
+ * ******/
 final class MigrationWriter
 {
-    /* =========================================
-     * ! MARK: Migration file
-     * ========================================= */
+    /******
+     * ! MARK: MIGRATION FILE
+     * ******/
     public static function buildMigration(array $data): string
     {
         $table = $data['Table Name'];
@@ -35,12 +38,12 @@ final class MigrationWriter
             $lines[] = '$table->softDeletes();';
         }
 
-        // STEP 3: Render the file
-        // ? detector: the heredoc indentation IS the output's indentation; don't re-indent this block
+        // STEP 3: Render the file. The heredoc indentation IS the output's indentation; don't re-indent this block.
+        // rtrim() + "\n": the file always ends with one newline, whatever an editor does to the blank line above PHP;
         $body = implode("\n            ", $lines);
         $tableExport = var_export($table, true);
 
-        return <<<PHP
+        return rtrim(<<<PHP
         <?php
 
         use Illuminate\Database\Migrations\Migration;
@@ -61,29 +64,30 @@ final class MigrationWriter
                 Schema::dropIfExists({$tableExport});
             }
         };
-
-        PHP;
+        PHP) . "\n";
     }
 
-    /* =========================================
-     * ? MARK: Column line
-     * ========================================= */
-
-    /** One "$table->type('name')->modifiers()" line (without the trailing semicolon). */
+    /******
+     * ! MARK: COLUMN LINE
+     * - One "$table->type('name')->modifiers()" line, without the trailing semicolon
+     * ******/
     public static function generateColumnDefinition(array $column): string
     {
         $type = $column['type'] ?? 'string';
         $name = var_export((string) $column['name'], true);
 
-        // STEP 1: Type + name (enum also gets its value list)
+        /******
+         * STEP 1: Type + name (enum also gets its value list)
+         * ? detector: Safe PHP literals (var_export)
+         * ******/
         if ($type === 'enum') {
             $definition = "\$table->enum({$name}, " . PhpExport::list(ScaffoldValidator::parseEnumValues($column['enum_values'] ?? '')) . ')';
         } else {
             $definition = "\$table->{$type}({$name})";
         }
 
-        // STEP 2: Modifiers, in this order: nullable → default → comment → key (→ foreign key, STEP 3)
-        // ? detector: empty default/comment are skipped (no ->default('') / ->comment(''))
+        // STEP 2: Modifiers, in this order: nullable → default → comment → key (→ foreign key, STEP 3).
+        // Empty default/comment are skipped (no ->default('') / ->comment(''))
         if ($column['nullable'] ?? false) {
             $definition .= '->nullable()';
         }
@@ -96,13 +100,13 @@ final class MigrationWriter
             $definition .= '->comment(' . var_export((string) $column['comment'], true) . ')';
         }
 
-        // ? detector: only unique/index are allowed; anything else (incl. '') adds nothing, never "->()"
+        // Only unique/index are allowed; anything else (incl. '') adds nothing, never "->()"
         if (in_array($column['key'] ?? '', ['unique', 'index'], true)) {
             $definition .= "->{$column['key']}()";
         }
 
-        // STEP 3: foreignId → constrained() + on delete, always LAST
-        // ? detector: constrained() returns a ForeignKeyDefinition, so column modifiers (nullable, default, ...) must come before it
+        // STEP 3: foreignId → constrained() + on delete, always LAST.
+        // constrained() returns a ForeignKeyDefinition, so column modifiers (nullable, default, ...) must come before it
         if ($type === 'foreignId') {
             $definition .= '->constrained(' . var_export((string) ($column['related_table'] ?? ''), true) . ')';
             $definition .= match ($column['on_delete'] ?? 'restrict') {

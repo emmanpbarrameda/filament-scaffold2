@@ -2,10 +2,12 @@
 
 namespace Emmanpbarrameda\FilamentScaffold2\Actions;
 
+use Emmanpbarrameda\FilamentScaffold2\Generators\FactoryWriter;
 use Emmanpbarrameda\FilamentScaffold2\Generators\MigrationWriter;
 use Emmanpbarrameda\FilamentScaffold2\Generators\ModelWriter;
 use Emmanpbarrameda\FilamentScaffold2\Generators\ResourceLabelWriter;
 use Emmanpbarrameda\FilamentScaffold2\Generators\RouteWriter;
+use Emmanpbarrameda\FilamentScaffold2\Generators\SeederWriter;
 use Emmanpbarrameda\FilamentScaffold2\Integrations\ApiServiceGenerator;
 use Emmanpbarrameda\FilamentScaffold2\Integrations\ShieldPolicyGenerator;
 use Emmanpbarrameda\FilamentScaffold2\Support\Naming;
@@ -14,35 +16,40 @@ use Emmanpbarrameda\FilamentScaffold2\Support\ScaffoldValidator;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema as DbSchema;
 use Illuminate\Support\HtmlString;
+use Illuminate\Support\Str;
 use Throwable;
 
-/********************************************
- * ! Scaffold pipeline (runs on "Create Scaffold")
- * ? Called by: Pages\CreateScaffold::handleRecordCreation()
- * Delegates to: ScaffoldValidator, MigrationWriter, ModelWriter, ResourceLabelWriter, RouteWriter,
- *               ShieldPolicyGenerator, ApiServiceGenerator, ScaffoldNotifier
- ********************************************/
+/******
+ * ! src/Actions/GenerateScaffold.php
+ * ? detector: Filament Scaffold 2
+ * ? detector: Scaffold pipeline (writes the files and runs the commands)
+ * - Runs on "Create Scaffold" (page) and on `php artisan scaffold2:make` (terminal)
+ * ******/
 final class GenerateScaffold
 {
-    /* =========================================
-     * ! MARK: Pipeline
-     * ? detector: the ORDER of the steps matters
-     *   - migration (+ migrate) and model must exist BEFORE make:filament-resource --generate,
-     *     otherwise the generated form/table can't read the columns
-     *   - caches are cleared BEFORE Shield, which runs in a fresh PHP process
-     * ========================================= */
+    /******
+     * ! MARK: PIPELINE
+     * - The ORDER of the steps matters:
+     *   the migration (+ migrate) and the model must exist BEFORE make:filament-resource --generate,
+     *   otherwise the generated form/table can't read the columns;
+     *   caches are cleared BEFORE Shield, which runs in a fresh PHP process
+     * ******/
     public static function handle(array $data): void
     {
         // STEP 0: Some Artisan commands read the STDIN constant, which isn't defined in a web request
-        if (! defined('STDIN')) {
+        if (!defined('STDIN')) {
             define('STDIN', fopen('php://stdin', 'r'));
         }
 
-        // STEP 1: Server-side validation (mirrors the form rules), before anything is written
+        /******
+         * STEP 1: Server-side validation (mirrors the form rules), before anything is written
+         * ? detector: Scaffold validation (server side)
+         * ******/
         ScaffoldValidator::validateData($data);
 
         $tableName = $data['Table Name'];
@@ -61,9 +68,23 @@ final class GenerateScaffold
             $warnings[] = self::createModel($data, $modelName);
         }
 
-        // STEP 4: Factory
-        if ($data['create_factory'] ?? false) {
-            self::createFactory($modelName);
+        /******
+         * STEP 4: Factory (also needed by "Fake data" sample data)
+         * ? detector: Factory writer (fake data per column)
+         * ******/
+        if (($data['create_factory'] ?? false) || ($data['seed_mode'] ?? 'none') === 'fake') {
+            self::createFactory($data, $modelName);
+        }
+
+        /******
+         * STEP 4.1: Sample data: write the seeder, then run it when asked.
+         * After the migration, the model and the factory, which the seeder uses
+         * ? detector: Seeder writer (sample data)
+         * ******/
+        if (in_array($data['seed_mode'] ?? 'none', ['fake', 'rows'], true)) {
+            [$note, $warning] = self::createSeeder($data, $tableName, $modelName);
+            $notes[] = $note;
+            $warnings[] = $warning;
         }
 
         // STEP 5: Filament resource
@@ -76,7 +97,10 @@ final class GenerateScaffold
             $warnings[] = $warning;
         }
 
-        // STEP 6: Controller + route
+        /******
+         * STEP 6: Controller + route
+         * ? detector: Route writer (routes/web.php)
+         * ******/
         if ($data['create_controller'] ?? false) {
             self::createController($modelName);
 
@@ -85,16 +109,22 @@ final class GenerateScaffold
             }
         }
 
-        // STEP 7: Clear caches in-process (Laravel + Filament panel components)
-        // ? detector: before Shield, so its fresh boot discovers the new resource
+        // STEP 7: Clear caches in-process (Laravel + Filament panel components),
+        // before Shield, so its fresh boot discovers the new resource
         self::clearCaches();
 
-        // STEP 8: Policy + permissions (Filament Shield, separate PHP process)
+        /******
+         * STEP 8: Policy + permissions (Filament Shield, separate PHP process)
+         * ? detector: Shield policy + permissions (shield:generate)
+         * ******/
         if (($data['create_policy'] ?? false) && ($data['create_resource'] ?? false) && ShieldPolicyGenerator::isAvailable()) {
             $warnings[] = ShieldPolicyGenerator::generateShieldPolicy($modelName, $panelId);
         }
 
-        // STEP 9: API service (rupadana/filament-api-service)
+        /******
+         * STEP 9: API service
+         * ? detector: API service (rupadana/filament-api-service)
+         * ******/
         if (($data['create_api'] ?? false) && ApiServiceGenerator::isAvailable()) {
             ApiServiceGenerator::generateApiService($modelName, $panelId);
         }
@@ -102,15 +132,18 @@ final class GenerateScaffold
         // STEP 10: Final notification, with the notes and warnings collected above (nulls = nothing to say)
         self::notifyDone(
             $modelName,
-            array_values(array_filter($warnings, fn ($warning) => $warning !== null)),
-            array_values(array_filter($notes, fn ($note) => $note !== null)),
+            array_values(array_filter($warnings, fn($warning) => $warning !== null)),
+            array_values(array_filter($notes, fn($note) => $note !== null)),
         );
     }
 
-    /* =========================================
-     * ? MARK: Steps
-     * ========================================= */
+    /******
+     * ! MARK: STEPS
+     * ******/
 
+    /******
+     * ? detector: Migration writer (create table file)
+     * ******/
     /** @return string|null A warning when the table already exists. */
     private static function createMigration(array $data, string $tableName): ?string
     {
@@ -128,6 +161,9 @@ final class GenerateScaffold
         return null;
     }
 
+    /******
+     * ? detector: Model writer (fillable, belongsTo)
+     * ******/
     /**
      * @return string|null A warning when the model file already exists (it is never overwritten)
      *                     or when a related model is missing (that belongsTo() is left out).
@@ -141,7 +177,7 @@ final class GenerateScaffold
             $warning = "Model <b>{$modelName}</b> already exists and was not overwritten.";
 
             if ($relations !== []) {
-                $warning .= ' Add the relationship yourself: <code>' . e(implode(', ', array_map(fn ($r) => "{$r['method']}()", $relations))) . '</code>.';
+                $warning .= ' Add the relationship yourself: <code>' . e(implode(', ', array_map(fn($r) => "{$r['method']}()", $relations))) . '</code>.';
             }
 
             return $warning;
@@ -157,25 +193,70 @@ final class GenerateScaffold
         }
 
         return implode('<br>', array_map(
-            fn ($r) => 'No <b>App\\Models\\' . e($r['model']) . '</b> model, so <code>' . e($r['method']) . '()</code> was not added. Create that model, then add the relationship.',
+            fn($r) => 'No <b>App\\Models\\' . e($r['model']) . '</b> model, so <code>' . e($r['method']) . '()</code> was not added. Create that model, then add the relationship.',
             $missing,
         ));
     }
 
-    private static function createFactory(string $modelName): void
+    // An existing factory is kept (it may be hand-edited)
+    private static function createFactory(array $data, string $modelName): void
     {
-        Artisan::call('make:factory', [
-            'name' => "{$modelName}Factory",
-            '--model' => $modelName,
-            '--no-interaction' => true,
-        ]);
+        $path = base_path(FactoryWriter::path($modelName));
+
+        if (File::exists($path)) {
+            return;
+        }
+
+        File::ensureDirectoryExists(dirname($path));
+        File::put($path, FactoryWriter::buildFactory($data));
     }
 
-    /*
-     * --generate builds the form & table from the DB columns,
-     * in the v4/v5 layout (Resource + Schemas/ + Tables/ + Pages/).
-     * ? detector: a failure here is logged and rethrown, so the page shows "Scaffold failed"
-     */
+    /******
+     * - An existing seeder is kept and still run when asked (it may be hand-edited)
+     * - A failed run is a warning, not an error: the files are already written, and the usual causes
+     *   (an empty related table, a required column without data) are fixed in the data, not here
+     * ******/
+    /** @return array{0: string|null, 1: string|null} [note, warning] for the final notification */
+    private static function createSeeder(array $data, string $tableName, string $modelName): array
+    {
+        $path = base_path(SeederWriter::path($modelName));
+        $command = 'php artisan db:seed --class=' . $modelName . 'Seeder';
+
+        // STEP 1: Write the seeder
+        if (!File::exists($path)) {
+            File::ensureDirectoryExists(dirname($path));
+            File::put($path, SeederWriter::buildSeeder($data));
+        }
+
+        if (!($data['run_seeder'] ?? false)) {
+            return ['Sample data: run <code>' . e($command) . '</code> to add it.', null];
+        }
+
+        // STEP 2: Run it, and count the rows it added
+        if (!DbSchema::hasTable($tableName)) {
+            return [null, "The seeder was not run: table <b>{$tableName}</b> doesn't exist yet. Run <code>" . e($command) . '</code> after migrating.'];
+        }
+
+        try {
+            $before = DB::table($tableName)->count();
+            Artisan::call('db:seed', ['--class' => SeederWriter::className($modelName), '--force' => true, '--no-interaction' => true]);
+            $added = DB::table($tableName)->count() - $before;
+
+            return ["Sample data: {$added} row(s) added to <b>{$tableName}</b>.", null];
+        } catch (Throwable $e) {
+            Log::warning('[filament-scaffold2] Seeder failed', ['exception' => $e]);
+
+            return [null, 'The seeder failed: ' . e(Str::limit($e->getMessage(), 300)) . ' Fix the data, then run <code>' . e($command) . '</code>.'];
+        }
+    }
+
+    /******
+     * - --generate builds the form & table from the DB columns,
+     *   in the v4/v5 layout (Resource + Schemas/ + Tables/ + Pages/)
+     * - A simple resource also gets --not-embedded: without it, Filament puts the form and the table
+     *   inside the Resource; with it, they get their own Schemas/ and Tables/ files like any other resource
+     * - A failure here is logged and rethrown, so the page shows "Scaffold failed"
+     * ******/
     private static function createResource(array $data, string $modelName, string $panelId): void
     {
         $options = [
@@ -188,6 +269,7 @@ final class GenerateScaffold
 
         if ($data['simple_resource'] ?? false) {
             $options['--simple'] = true;
+            $options['--not-embedded'] = true;
         }
 
         if ($data['soft_delete'] ?? false) {
@@ -204,6 +286,9 @@ final class GenerateScaffold
         }
     }
 
+    /******
+     * ? detector: Column labels writer (->label() in the resource)
+     * ******/
     /** @return array{0: string|null, 1: string|null} [note, warning] for the final notification */
     private static function applyLabels(array $data, string $modelName): array
     {
@@ -235,20 +320,20 @@ final class GenerateScaffold
         ]);
     }
 
-    /* =========================================
-     * ? MARK: Helpers
-     * ========================================= */
+    /******
+     * ! MARK: HELPERS
+     * ******/
 
-    /*
-     * Clears Laravel's caches AND Filament's cached panel components.
-     * ! detector: the panel cache must be cleared EXPLICITLY — Filament only hooks filament:optimize-clear
-     *   into optimize:clear when runningInConsole(), and this runs in a WEB request. Without it, a panel
+    /******
+     * - Clears Laravel's caches AND Filament's cached panel components
+     * - The panel cache must be cleared EXPLICITLY: Filament only hooks filament:optimize-clear into
+     *   optimize:clear when runningInConsole(), and the page runs in a WEB request. Without it, a panel
      *   cached by `php artisan optimize` / filament:cache-components never discovers the new resource
-     *   (missing from the sidebar and the Shield Roles page).
-     * ? detector: filament:clear-cached-components, not filament:optimize-clear — the latter also runs
-     *   icons:clear, which blade-icons only registers in the console ("no commands in the icons namespace")
-     * ? detector: never fatal; a failed clear only means a manual `php artisan optimize:clear` is needed
-     */
+     *   (missing from the sidebar and the Shield Roles page)
+     * - filament:clear-cached-components, not filament:optimize-clear: the latter also runs icons:clear,
+     *   which blade-icons only registers in the console ("no commands in the icons namespace")
+     * - Never fatal; a failed clear only means a manual `php artisan optimize:clear` is needed
+     * ******/
     public static function clearCaches(): void
     {
         foreach (['optimize:clear', 'filament:clear-cached-components'] as $command) {
@@ -260,6 +345,9 @@ final class GenerateScaffold
         }
     }
 
+    /******
+     * ? detector: Scaffold notifications (toast, database, terminal)
+     * ******/
     /**
      * @param  array<string>  $warnings
      * @param  array<string>  $notes
