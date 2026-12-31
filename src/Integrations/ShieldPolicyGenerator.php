@@ -8,11 +8,14 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
 use Throwable;
 
-/********************************************
- * ! Policy + permissions via Filament Shield (optional package)
- * ? Delegated to `shield:generate`, so policy and permission names follow the
- *   app's config/filament-shield.php (Shield 4: "ViewAny:Model") and super_admin gets them
- ********************************************/
+/******
+ * ! src/Integrations/ShieldPolicyGenerator.php
+ * ? detector: Filament Scaffold 2
+ * ? detector: Shield policy + permissions (shield:generate)
+ * - Optional: only when Filament Shield is installed
+ * - Delegated to `shield:generate`, so policy and permission names follow the app's
+ *   config/filament-shield.php (Shield 4: "ViewAny:Model") and super_admin gets them
+ * ******/
 final class ShieldPolicyGenerator
 {
     public static function isAvailable(): bool
@@ -20,9 +23,9 @@ final class ShieldPolicyGenerator
         return class_exists(\BezhanSalleh\FilamentShield\FilamentShield::class);
     }
 
-    /* =========================================
-     * ! MARK: shield:generate
-     * ========================================= */
+    /******
+     * ! MARK: SHIELD:GENERATE
+     * ******/
 
     /**
      * Runs `shield:generate` for the new resource in a separate PHP process.
@@ -33,10 +36,12 @@ final class ShieldPolicyGenerator
     {
         $resource = "{$modelName}Resource";
 
-        // STEP 1: Build the command
-        // ? detector: a FRESH process is required — this request booted the panel before the
-        //   resource file existed, so Shield can't see the new resource in-process
-        // ? detector: --ignore-existing-policies keeps hand-edited policies; permissions are still created
+        /******
+         * STEP 1: Build the command
+         * - A FRESH process is required: this request booted the panel before the resource file existed,
+         *   so Shield can't see the new resource in-process
+         * - --ignore-existing-policies keeps hand-edited policies; permissions are still created
+         * ******/
         $command = [
             \Illuminate\Support\php_binary(),
             'artisan',
@@ -64,19 +69,22 @@ final class ShieldPolicyGenerator
         ]);
 
         // STEP 3: Non-zero exit → warning with the command to run by hand
-        if (! $result->successful()) {
+        if (!$result->successful()) {
             return self::shieldManualHint($resource, $panelId, 'Shield policy generation failed (see storage/logs).');
         }
 
-        // STEP 4: Success notification (with a link to the Roles page)
+        /******
+         * STEP 4: Success notification (with a link to the Roles page)
+         * ? detector: Scaffold notifications (toast, database, terminal)
+         * ******/
         self::notifyPolicyCreated();
 
         return null;
     }
 
-    /* =========================================
-     * ? MARK: Messages
-     * ========================================= */
+    /******
+     * ! MARK: MESSAGES
+     * ******/
     public static function shieldManualHint(string $resource, string $panelId, string $reason): string
     {
         return $reason . '<br>Run it yourself: <code>php artisan shield:generate --resource=' . e($resource)
@@ -92,7 +100,7 @@ final class ShieldPolicyGenerator
             ->body('Filament Shield created the policy and permissions for the new resource and gave them to super_admin. Assign them to other roles as needed.')
             ->icon('heroicon-o-shield-check');
 
-        // ? detector: class_exists guard — the button is only added when Shield's RoleResource is at this path
+        // class_exists guard: the button is only added when Shield's RoleResource is at this path
         $roleResource = \BezhanSalleh\FilamentShield\Resources\Roles\RoleResource::class;
 
         if (class_exists($roleResource)) {

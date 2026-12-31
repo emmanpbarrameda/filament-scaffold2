@@ -2,6 +2,32 @@
 
 All notable changes to `emmanpbarrameda/filament-scaffold2` will be documented in this file.
 
+## 1.3.0 - 2026-12-29
+
+### Added
+* **`php artisan scaffold2:make <spec.json>`**: makes the same scaffold as the page from a JSON spec (also `-` for standard input). `--dry-run` prints the plan and the migration/model/route code without writing anything; `--panel=` picks the panel; an existing Filament resource is only overwritten with `--force`. Results and warnings are printed instead of shown as notifications. Uses the same validation, pipeline and `enabled` switch as the page.
+* **`php artisan scaffold2:example`**: prints the spec format (every key, its allowed values and defaults) with an example, for you or an AI. `--json` prints only the JSON, `--output=` writes it to a file (UTF-8), `--from-table=` builds the spec of an existing table.
+* **Copy as JSON** and **Load JSON** buttons on the page, using the same format. Copy has Copy and Download buttons; Load fills the whole form (nothing is created until Create Scaffold). Load JSON has a collapsed **Prompt for an AI** with a ready prompt (format, rules, example) and a Copy button.
+* **Sample Seeder Data** section: **Fake data** (a factory with a Faker value per column, picked from the column name then its type, and a seeder that makes N rows) or **Rows** (a table with one input per column; **Fill with fake data** adds editable rows). Writes `database/seeders/<Model>Seeder.php`; **Run the seeder after creating** runs it right away. A Rows seeder can run again without duplicates (`updateOrCreate` on unique columns). Rows are validated (required columns, enum values, numbers, dates, existing related ids). Preview shows the factory and seeder code, and warns when a required foreign key's table is empty.
+* Spec key `seed` (`{"count": 20}` or a list of rows) and `generate.run_seeder` (default `false`), used by the page JSON buttons and `scaffold2:make`.
+* Spec files saved as UTF-16 (PowerShell `>`) or with a UTF-8 BOM are read correctly.
+
+### Changed
+* Copy as JSON and Load JSON open as slide-overs.
+* **Create Scaffold shows the preview first**: a slide-over with every step and the code, and **Yes, create scaffold** / **Cancel** under it. The separate Preview button is gone. Empty required fields are marked on the form before the panel opens; if the preview finds an error, the Yes button is hidden. `Ctrl+S` still opens it.
+* Long helper texts (Choose table, Model, Resource, sample data fields) moved into a **?** tooltip next to the label.
+* README: a screenshot for every feature (in `art/`). `art/` is left out of Composer installs (`.gitattributes`).
+* **Table Structure**: each column is a collapsible item with a one-line summary (`title · string · required · unique · label "Title"`), Collapse all / Expand all, and a duplicate button. Field name, type, label and nullable are on the first row; key, default value and comment are under **More options** (open when one of them has a value). The repeater is labelled "Columns" and its button "Add column". Form state keys are unchanged.
+* **Simple Resource** now passes `--not-embedded` to `make:filament-resource`, so the form and the table are written to their own `Schemas/` and `Tables/` files instead of inside the Resource (the same layout as a full resource; the Resource only connects them). Labels are applied in those files.
+* Code comments follow one style: a file header with the path, `? detector:` search tags only where files connect, `! MARK:` sections, and steps only where the order matters.
+
+### Fixed
+* "Create Factory" now writes a factory with a value for every column, instead of an empty `definition()`.
+* Turning off timestamps now adds `public $timestamps = false;` to the model, so saving a record no longer fails on a missing `updated_at`.
+* Generated migrations, models, factories and seeders always end with a newline.
+* Duplicate column names are now rejected (form and server) instead of failing later inside `migrate`.
+* "Choose Table" now sets the timestamps and soft delete options from the table's columns. Before, soft delete stayed on for tables without `deleted_at`, so the model got `SoftDeletes` and its queries failed.
+
 ## 1.2.0 - 2026-11-30
 
 ### Added

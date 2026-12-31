@@ -9,10 +9,12 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\HtmlString;
 use Throwable;
 
-/********************************************
- * ? API endpoints via rupadana/filament-api-service (optional package)
- * Only runs when "Create API" is checked and the package is installed
- ********************************************/
+/******
+ * ! src/Integrations/ApiServiceGenerator.php
+ * ? detector: Filament Scaffold 2
+ * ? detector: API service (rupadana/filament-api-service)
+ * - Optional: only runs when "Create API" is checked and the package is installed
+ * ******/
 final class ApiServiceGenerator
 {
     public static function isAvailable(): bool
@@ -20,15 +22,16 @@ final class ApiServiceGenerator
         return class_exists(\Rupadana\ApiService\ApiService::class);
     }
 
-    /* =========================================
-     * ? MARK: make:filament-api-service
-     * ========================================= */
+    /******
+     * ! MARK: MAKE:FILAMENT-API-SERVICE
+     * ? detector: Scaffold notifications (toast, database, terminal)
+     * ******/
     public static function generateApiService(string $modelName, string $panelId): void
     {
         $resourceClassName = "{$modelName}Resource";
 
         // STEP 1: The resource must exist (the API service is generated from it)
-        if (! self::findResourceFile($resourceClassName)) {
+        if (!self::findResourceFile($resourceClassName)) {
             ScaffoldNotifier::notify(
                 Notification::make()
                     ->danger()
@@ -48,12 +51,12 @@ final class ApiServiceGenerator
             ]);
             $output = Artisan::output();
 
-            // ? detector: success is detected from the command's output text ("created"/"generated"), not its exit code
+            // Success is detected from the command's output text ("created"/"generated"), not its exit code
             $succeeded = str_contains($output, 'created') || str_contains($output, 'generated');
 
             ScaffoldNotifier::notify(
                 Notification::make()
-                    ->{$succeeded ? 'success' : 'warning'}()
+                ->{$succeeded ? 'success' : 'warning'}()
                     ->persistent()
                     ->title($succeeded ? 'API Service Created Successfully!' : 'API Service Generation Issue')
                     ->body(new HtmlString(
@@ -72,16 +75,19 @@ final class ApiServiceGenerator
         }
     }
 
-    /* =========================================
-     * ? MARK: Helpers
-     * ========================================= */
+    /******
+     * ! MARK: HELPERS
+     * ******/
 
-    /** Finds a resource class file in either the v4/v5 nested layout or the flat v3 layout. */
+    /******
+     * ? detector: Resource file finder (v3 and v4/v5 layout)
+     * - Finds a resource class file in either the v4/v5 nested layout or the flat v3 layout
+     * ******/
     public static function findResourceFile(string $resourceClassName): ?string
     {
         $directory = app_path('Filament/Resources');
 
-        if (! File::isDirectory($directory)) {
+        if (!File::isDirectory($directory)) {
             return null;
         }
 
