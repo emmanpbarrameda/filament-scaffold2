@@ -7,11 +7,11 @@
 
 One form in your panel (or one JSON file an AI can write) creates the **migration, model, factory, seeder, Filament resource, controller, route, Shield policy and API service**, and shows you the code before anything is written. For **Filament v4 and v5**.
 
-## 📖 [Read the full documentation >>](https://emmanpbarrameda.github.io/dev-notes/filament-scaffold2/)
+## 📖 [Read the full documentation here >>](https://emmanpbarrameda.github.io/dev-notes/filament-scaffold2/)
 
-[![Watch the demo](https://raw.githubusercontent.com/emmanpbarrameda/filament-scaffold2/main/art/demo-video.png)](https://emmanpbarrameda.github.io/dev-notes/filament-scaffold2/)
+[![Watch the demo](https://raw.githubusercontent.com/emmanpbarrameda/filament-scaffold2/main/art/demo-video.png)](https://github.com/user-attachments/assets/a6aaf5a7-7fb6-4a31-ac86-d65a18e8986f)
 
-## 📖 [Read the full documentation >>](https://emmanpbarrameda.github.io/dev-notes/filament-scaffold2/)
+## 📖 [Read the full documentation here >>](https://emmanpbarrameda.github.io/dev-notes/filament-scaffold2/)
 
 Every feature, step by step, with screenshots: columns and relationships, sample seeder data, the preview, JSON specs and the AI prompt, terminal commands, configuration and permissions.
 
